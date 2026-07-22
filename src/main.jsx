@@ -78,7 +78,9 @@ function connectorPathBetween(source, target, stage, kind = 'output', targetKind
   const startY = source.top - stage.top + source.height / 2;
   const endX = target.left - stage.left;
   const endY = target.top - stage.top + target.height / 2;
-  const span = Math.max(72, endX - startX);
+  const horizontalGap = Math.max(0, endX - startX);
+  const minimumSpan = stage.height <= 520 ? 56 : 72;
+  const span = Math.max(minimumSpan, horizontalGap);
   const progress = Math.max(0, Math.min(1, curveProgress));
   const [initialStartCurve, initialEndCurve] = connectorCurves(kind);
   const [targetStartCurve, targetEndCurve] = connectorCurves(targetKind);
@@ -172,9 +174,56 @@ function CloseButton({ onClick, label }) {
   );
 }
 
+function useTierScrollFades(scrollRef) {
+  useLayoutEffect(() => {
+    const scrollRoot = scrollRef.current;
+    if (!scrollRoot) return undefined;
+
+    const lists = [...scrollRoot.querySelectorAll('.tier-list')];
+    let frame = 0;
+
+    const updateList = (list) => {
+      const maxScroll = Math.max(0, list.scrollHeight - list.clientHeight);
+      const fadeRange = Number.parseFloat(getComputedStyle(list).getPropertyValue('--scroll-fade-range')) || 20;
+      const topFade = Math.min(fadeRange, Math.max(0, list.scrollTop));
+      const bottomFade = Math.min(fadeRange, Math.max(0, maxScroll - list.scrollTop));
+
+      list.dataset.scrollable = maxScroll > 1 ? 'true' : 'false';
+      list.style.setProperty('--scroll-fade-top', `${topFade}px`);
+      list.style.setProperty('--scroll-fade-bottom', `${bottomFade}px`);
+    };
+
+    const updateAll = () => {
+      frame = 0;
+      lists.forEach(updateList);
+    };
+    const scheduleUpdate = () => {
+      if (frame) return;
+      frame = requestAnimationFrame(updateAll);
+    };
+
+    const observer = new ResizeObserver(scheduleUpdate);
+    lists.forEach((list) => {
+      observer.observe(list);
+      if (list.firstElementChild) observer.observe(list.firstElementChild);
+      list.addEventListener('scroll', scheduleUpdate, { passive: true });
+    });
+    window.addEventListener('resize', scheduleUpdate);
+    scheduleUpdate();
+
+    return () => {
+      cancelAnimationFrame(frame);
+      observer.disconnect();
+      lists.forEach((list) => list.removeEventListener('scroll', scheduleUpdate));
+      window.removeEventListener('resize', scheduleUpdate);
+    };
+  }, [scrollRef]);
+}
+
 function TreeView({ onSelect, onDismiss, focusTargetId, returningIds = [], isReceiving = false }) {
   const scrollRef = useRef(null);
   const returningIdSet = useMemo(() => new Set(returningIds), [returningIds]);
+  useTierScrollFades(scrollRef);
 
   useLayoutEffect(() => {
     const scroller = scrollRef.current;
